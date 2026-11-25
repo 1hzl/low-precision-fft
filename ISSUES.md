@@ -99,6 +99,7 @@
 | N5 | 文档类 | 缺少 `rfft` / `irfft`（DESIGN 曾列出） | 低精度 rfft 需 cuFFT R2C 计划，工作量独立，暂不列入短期 |
 | N6 | 工具使用类 | `data/sqn-fp16-stats.md`、`data/sqn-bf16-stats.md` 为 GBK 编码，`verification-logs/README.md` 二次编码乱码 | 统一转 UTF-8 |
 | N7 | 工具使用类 | CPU 扩展的 AVX2 是**构建期**决定（构建机有才编），不是运行期多版本分派；在无 AVX2 机器上构建的包永远只有标量路径 | 后续用 GCC `target` 属性 / MSVC 双 TU 做运行期分派（P3） |
+| N8 | 技术概念类 | batch 并行目前每次调用都新建 `std::thread`，开销 ~15 µs/线程，batch=8 时比单线程慢 10×；已默认关闭，靠 `LOWP_FFT_THREADS` 开启 | 需要持久线程池（P2） |
 
 ---
 

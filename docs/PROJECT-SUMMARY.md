@@ -111,7 +111,7 @@ lowp_fft.fft(x, precision=...)
 | BFP CUDA kernel v0 vs cuFFT FP16 | 0.01 – 0.15×（慢 7–100×） | 研究级 kernel，无共享内存/warp 优化，且 batch 无加速 |
 | BFP Python 原型 | ~0.1–0.25 s / 1024 点（batch 按行串行，batch=8 约 2 s） | 纯 Python 逐元素循环，比 cuFFT 慢 4–5 个数量级，**仅供算法验证** |
 | Python API 层（本次实测，batch=8, N=1024） | fp32 11–14 µs；fp16 29–263 µs；bf16 59–447 µs（波动大，随 GPU 频率状态变化） | dtype 转换 + wrapper 开销吃掉全部收益，小尺寸上低精度反而更慢 |
-| **CPU AVX2 kernel（Phase 5）** | 单线程 vs MKL 的 `torch.fft`：N=1024 1.9×、N=4096 3.6×、batch=8 时 4.4–6.2×（MKL 用满 24 线程） | 自研首版，未做多线程与 Stockham；精度反而更高（70.6 dB vs cuFFT FP16 的 60 dB） |
+| **CPU AVX2 kernel（Phase 5）** | 单线程 vs MKL 的 `torch.fft`：N=1024 **1.05×**、N=4096 1.6×、N=256 1.5×；batch=8 为 1.2–2.1×（MKL 用满 24 线程） | 自研首版，无多线程/Stockham；精度反而更高（70.6 dB vs cuFFT FP16 的 60 dB） |
 
 ⚠️ README / PLAN 里的"FP16 1.4–2.8× 加速"来自 **raw cuFFT 基准**，不是 Python API 的端到端表现，引用时需注明。
 
@@ -163,7 +163,7 @@ lowp_fft.fft(x, precision=...)
 | 一-3 多架构测试环境（x86/ARM/RISC-V） | 🟡 ~30% | GPU 侧 7 机就绪；CPU 多架构环境未搭建 |
 | 二-1 低精度 FFT 算法建模 | ✅ | 误差模型 + 策略对比 + BFP 模型 |
 | 二-2 GPU CUDA 内核开发 | ✅ | cuFFT 封装 + BFP kernel |
-| 二-3 **CPU 端 SIMD 多架构适配** | 🟢 ~55% | x86 AVX2 内核已完成并接入 API（`src/cpu/cpu_fft.cpp` + `lowp_fft/cpu.py`），FP16 存储/FP32 计算，SQNR 70.6 dB，单线程比 MKL 慢 1.8–6.2×；ARM NEON / RVV 未开始 |
+| 二-3 **CPU 端 SIMD 多架构适配** | 🟢 ~55% | x86 AVX2 内核已完成并接入 API（`src/cpu/cpu_fft.cpp` + `lowp_fft/cpu.py`），FP16 存储/FP32 计算，SQNR 70.6 dB，单线程 1.05–1.6× MKL；ARM NEON / RVV 未开始 |
 | 二-4 PyTorch 接口封装 | ✅ | 统一 API + autograd + 175 项测试 |
 | 三-1 性能与精度基准（含 LLM 场景） | 🟡 ~50% | 微基准齐全，LLM 端到端未做 |
 | 三-2 代码质量与文档 | 🟡 ~92% | 两轮审查、文档齐全；缺 Usage Guide，CI 已补 CPU 版 |
