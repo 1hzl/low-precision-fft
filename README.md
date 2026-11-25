@@ -6,6 +6,9 @@
 **GPU**: NVIDIA RTX 5070 Ti (SM_120, 12 GB VRAM, CUDA 13.3)  
 **论文参考**: [arXiv 2505.00582](https://arxiv.org/abs/2505.00582) — Block Circulant Adapter for LLMs
 
+> 📖 **先读这两份**：项目整体总结（背景/路线/数据/完成度/问题）→ [`docs/PROJECT-SUMMARY.md`](docs/PROJECT-SUMMARY.md)；
+> 工作区迁移与重建记录 → [`MIGRATION.md`](MIGRATION.md)。
+
 ---
 
 ## 支持精度 · Supported Precisions

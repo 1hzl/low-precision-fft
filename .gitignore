@@ -29,3 +29,6 @@ data/*.raw
 .DS_Store
 Thumbs.db
 src/cuda/hello_fp16_fft.exe
+
+# 本机构建临时目录（迁移时新增）
+.tmp/
