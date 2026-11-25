@@ -1,0 +1,37 @@
+name: CPU tests
+
+# 只跑不依赖 CUDA 的部分：BFP 算法 + API 契约测试。
+# GPU（cuFFT FP16/BF16）测试需要 NVIDIA 显卡，见 docs/VERIFY.md 路径 B。
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  cpu-tests:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.10", "3.12"]
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Install CPU PyTorch and test deps
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install numpy pytest setuptools
+
+      - name: Install package (CUDA extension is skipped without a toolkit)
+        run: python -m pip install -e . --no-build-isolation
+
+      - name: Run CPU tests
+        run: python -m pytest tests/test_bfp_fft.py tests/test_api_contract.py -q

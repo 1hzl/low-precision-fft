@@ -99,7 +99,7 @@ lowp_fft.fft(x, precision=...)
 | fp32 | complex64 | 134.92 |
 | fp16 | complex32 | 60.13 |
 | bf16 | complex64 | 52.63 |
-| fp8（仅 1-D） | complex128 | 20.73 |
+| fp8 | complex64 | 20.98 |
 
 与文档记录一致（FP16 60 dB / BF16 53 dB / BFP 21 dB）。复现脚本：[`scripts/migration_smoke.py`](../scripts/migration_smoke.py)。
 
@@ -109,7 +109,7 @@ lowp_fft.fft(x, precision=...)
 |---|---|---|
 | raw cuFFT FP16 vs FP32 | 平均 1.03×，最好 1.31×（N=512），最差 0.68× | `data/benchmark-report.md`；**FP16 并非普遍更快** |
 | BFP CUDA kernel v0 vs cuFFT FP16 | 0.01 – 0.15×（慢 7–100×） | 研究级 kernel，无共享内存/warp 优化，且 batch 无加速 |
-| BFP Python 原型 | ~0.1–0.25 s / 1024 点 | 纯 Python 逐元素循环，比 cuFFT 慢 4–5 个数量级，**仅供算法验证** |
+| BFP Python 原型 | ~0.1–0.25 s / 1024 点（batch 按行串行，batch=8 约 2 s） | 纯 Python 逐元素循环，比 cuFFT 慢 4–5 个数量级，**仅供算法验证** |
 | Python API 层（本次实测，batch=8, N=1024） | fp32 11–14 µs；fp16 29–263 µs；bf16 59–447 µs（波动大，随 GPU 频率状态变化） | dtype 转换 + wrapper 开销吃掉全部收益，小尺寸上低精度反而更慢 |
 
 ⚠️ README / PLAN 里的"FP16 1.4–2.8× 加速"来自 **raw cuFFT 基准**，不是 Python API 的端到端表现，引用时需注明。
@@ -141,7 +141,7 @@ lowp_fft.fft(x, precision=...)
 |---|---|---|
 | `lowp_fft/` | Python 包：`__init__.py` API、`_autograd.py`、`bfp_fft.py` 原型、`csrc/cufft_fp16.cu` 扩展 | 4 文件，~950 行 |
 | `src/cuda/` | 独立 CUDA 程序：BFP kernel、FP32/FP16 基准、FP8 硬件验证、hello world | 7 文件，~2 240 行 |
-| `tests/` | 4 个测试文件（74 个测试函数 → 114 个用例）+ 10 个 benchmark/仿真脚本 | ~5 800 行 Python（含脚本） |
+| `tests/` | 5 个测试文件（105 个测试函数 → 145 个用例）+ 10 个 benchmark/仿真脚本 | ~5 900 行 Python（含脚本） |
 | `data/` | 47 份 CSV 原始数据 + 分析报告（SQNR、吞吐、消融） | ~5 800 行 |
 | `docs/` | 验证报告、验证指南、误差模型、策略对比、中期检查报告、sprint 报告、实施计划 | 10 份 |
 | `paper-notes/` | 4 篇论文笔记 + 3 份 PDF（BCA 2505.00582、BFP 2605.28451、2209.05433、2104.11471） | ~600 行 |
@@ -163,9 +163,9 @@ lowp_fft.fft(x, precision=...)
 | 二-1 低精度 FFT 算法建模 | ✅ | 误差模型 + 策略对比 + BFP 模型 |
 | 二-2 GPU CUDA 内核开发 | ✅ | cuFFT 封装 + BFP kernel |
 | 二-3 **CPU 端 SIMD 多架构适配** | ❌ **0%** | 任务书核心要求，`src/cpu/` 至今为空 |
-| 二-4 PyTorch 接口封装 | ✅ | 统一 API + autograd + 114 项测试 |
+| 二-4 PyTorch 接口封装 | ✅ | 统一 API + autograd + 145 项测试 |
 | 三-1 性能与精度基准（含 LLM 场景） | 🟡 ~50% | 微基准齐全，LLM 端到端未做 |
-| 三-2 代码质量与文档 | 🟡 ~90% | 两轮审查、文档齐全；缺 Usage Guide / CI |
+| 三-2 代码质量与文档 | 🟡 ~92% | 两轮审查、文档齐全；缺 Usage Guide，CI 已补 CPU 版 |
 | 三-3 社区首次 PR | ❌ | 未启动 |
 | 四 迭代与结题 | ❌ | 未启动 |
 
@@ -175,22 +175,22 @@ lowp_fft.fft(x, precision=...)
 
 ## 7. 复核发现：文档与代码不一致的地方
 
-以下为本次逐文件复核后与既有文档冲突之处，**以代码/实测为准**：
+以下为本次逐文件复核后与既有文档冲突之处，**以代码/实测为准**。「状态」列是 2026-11-25 的处理结果：
 
-| # | 文档说法 | 实际情况 |
-|---|---|---|
-| 1 | 中期报告 §2.3：57 文件、约 13 300 行 | 26 py + 7 CUDA + 67 md + 47 csv，口径不同，行数需重算 |
-| 2 | 中期报告 §2.1 二-2：`src/cuda/lowp_fft_cufft.cpp`（约 800 行） | 实际是 `lowp_fft/csrc/cufft_fp16.cu`（185 行） |
-| 3 | 中期报告 §1.3："CUDA kernel（846 行）" | 实际 `bfp_fft.cu` 为 753 行 |
-| 4 | README / 中期报告："MIT 许可证" | 仓库**没有** `LICENSE` 文件 |
-| 5 | 中期报告 §1.4 / §5："CI 配置（GitHub Actions）" | 仓库**没有** `.github/workflows` |
-| 6 | README / DESIGN：fp8 返回 `float8_e4m3fn` | 实际返回 `torch.complex128`（NumPy float64 结果直接转张量） |
-| 7 | README 示例：`x = torch.randn(256, complex64)` | fp8 路径只支持 1-D，batch 输入会抛 `ValueError: Input length 8 != N=1024` |
-| 8 | `fft()` docstring："Input tensor (real or complex)" | 纯实数 `[..., N]` 输入会报错，只接受 complex 或 `[..., 2]` |
-| 9 | README / PLAN："FP16 1.4–2.8× 加速" | 那是 raw cuFFT 基准；Python API 端到端没有加速（见 §4.3） |
-| 10 | `ISSUES.md`：M7/M8/M9/M10/M11/M12 标"未解决" | 代码里**均已修复**（docstring 含 fp8、异常类型收窄、死代码删除、PlanCache 模板化、`bfp_fft_run` 提取、CUDA_HOME 自动探测），只是台账没更新 |
+| # | 文档说法 | 实际情况 | 状态 |
+|---|---|---|---|
+| 1 | 中期报告 §2.3：57 文件、约 13 300 行 | 26 py + 7 CUDA + 67 md + 47 csv，口径不同，行数需重算 | ⬜ 报告为已交付文档，不改 |
+| 2 | 中期报告 §2.1 二-2：`src/cuda/lowp_fft_cufft.cpp`（约 800 行） | 实际是 `lowp_fft/csrc/cufft_fp16.cu`（185 行） | ⬜ 同上 |
+| 3 | 中期报告 §1.3："CUDA kernel（846 行）" | 实际 `bfp_fft.cu` 为 753 行 | ⬜ 同上 |
+| 4 | README / 中期报告："MIT 许可证" | 仓库**没有** `LICENSE` 文件 | ✅ 已补 MIT `LICENSE` |
+| 5 | 中期报告 §1.4 / §5："CI 配置（GitHub Actions）" | 仓库**没有** `.github/workflows` | ✅ 已补 CPU CI（2 个 Python 版本矩阵） |
+| 6 | README / DESIGN：fp8 返回 `float8_e4m3fn` | 实际返回 `torch.complex128` | ✅ 改为 `complex64`，文档同步 |
+| 7 | README 示例：`x = torch.randn(256, complex64)` | fp8 路径只支持 1-D，batch 输入抛 `ValueError` | ✅ 支持任意 batch 形状 |
+| 8 | `fft()` docstring："Input tensor (real or complex)" | 纯实数 `[..., N]` 输入会报错 | ✅ 实数输入补零虚部，与 `torch.fft` 对齐 |
+| 9 | README / PLAN："FP16 1.4–2.8× 加速" | 那是 raw cuFFT 基准；Python API 端到端没有加速（见 §4.3） | 🟡 摘要已注明，`PLAN.md` 未改 |
+| 10 | `ISSUES.md`：M7/M8/M9/M10/M11/M12 标"未解决" | 代码里**均已修复**，只是台账没更新 | ✅ 台账已校正（v3） |
 
-`ISSUES.md` 自 2026-06-05 后未再更新，状态已明显滞后——**建议以本文档第 7、8 节为准重新整理**。
+`ISSUES.md` 已升级为 v3：状态校正 + 新增 A1–A7（本次修复）与 M15/M16（新发现）。
 
 ---
 
@@ -209,9 +209,10 @@ lowp_fft.fft(x, precision=...)
 
 ### P2 — 工程质量
 
-6. **API 行为与文档不符**（第 7 节 6–8 条）：fp8 的 dtype/维度限制、实数输入不支持、缺 `rfft/irfft`。
-7. **仓库卫生**：无 LICENSE、无 CI、`ISSUES.md` 台账过期、2 个 `data/*.md` 是 GBK 编码、`verification-logs/README.md` 存在二次编码乱码、`Makefile` 仍硬编码 `CUDA v13.3`。
-8. **测试结构**：74 个测试函数撑起 114 个用例，主要覆盖 happy path；`norm/n/dim` 组合、非连续内存、多线程 PlanCache 竞态（2 个 xfail）仍需补强。
+6. ~~**API 行为与文档不符**（第 7 节 6–8 条）：fp8 的 dtype/维度限制、实数输入不支持~~ → **2026-11-25 已修**：fp8 返回 complex64、支持 batch/`n`/`dim`、实数输入与 `torch.fft` 对齐、非 2 的幂提前报错；新增 `tests/test_api_contract.py`（31 例）。仍缺 `rfft/irfft`。
+7. **BFP 的幅度/能量偏差（新发现）**：宽带随机信号下，BFP 输出的总能量比理想 FFT 高 6–7%（N=64 实测 1.077，N=256 1.076），而纯音、脉冲信号的幅度精确（ratio = 1.0000）。SQNR 仍为 21 dB，说明这是与信号相关的系统性偏差而非白噪声，来源未定位——共享指数取整方式可疑。对幅度/能量敏感的下游用法需先排查。
+8. **仓库卫生（部分已修）**：✅ 已补 `LICENSE`、✅ 已补 CPU CI、✅ `ISSUES.md` 升到 v3；⬜ 2 个 `data/*.md` 仍为 GBK、`verification-logs/README.md` 二次编码乱码、`Makefile` 仍硬编码 `CUDA v13.3`。
+9. **测试结构**：105 个测试函数撑起 145 个用例，本次补齐了 API 契约（实数输入 / batch / `n` / `dim` / norm 缩放），但非连续内存、多线程 PlanCache 竞态（2 个 xfail）、`rfft` 仍未覆盖。
 
 ---
 

@@ -104,6 +104,8 @@ python -m pytest tests -q
 
 差异原因：本次补编了 `build/bfp_fft.exe`，`test_bfp_cuda.py` 的 13 个用例与 `test_exe_exists` 从 skip/fail 变成 pass。
 
+> 迁移当天下午完成 API 契约修复后又新增 31 个用例，总数变为 145（139 passed），见 §7；本表保留迁移当时的快照。
+
 ### 5.2 精度复现（N=1024, batch=8, FP64 参考）
 
 | 模式 | 输出 dtype | SQNR (dB) | 仓库文档记录 |
@@ -125,11 +127,29 @@ python -m pytest tests -q
 3. **可编辑安装已改指向**：现在任何目录 `import lowp_fft` 都会加载 `D:\桌面\fft\lowp_fft`。旧目录 `D:\cc\low-precision-fft` 不再被导入，若删除它不会影响环境。
 4. **Git 远程未改**：仍保留 `github`（GitHub）与 `n2920`（内网 `lin@n2920:git-repos/...`）两个远程。如果本机已连不上 N2920，`git fetch` 会失败，可执行 `git remote remove n2920`（本地提交不受影响）。
 5. **`.tmp/` 是本机构建临时目录**，已加入 `.gitignore`，可随时删除。
-6. **fp8 路径的限制没有变**：只支持 1-D 输入、返回 `complex128`、CPU 上纯 NumPy 执行（约 0.1–0.25 s/次）。详见 `docs/PROJECT-SUMMARY.md` 第 7、8 节。
+6. **fp8 路径已放宽**（迁移当天后续修复）：现在支持 batch / `n` / `dim`，返回 `complex64`；仍是 CPU 上的 NumPy 原型（约 0.1–0.25 s/次），长度必须为 2 的幂。详见 `docs/PROJECT-SUMMARY.md` 第 7、8 节。
 
 ---
 
-## 7. 回退方法
+## 7. 迁移当天的后续改动（2026-11-25 下午）
+
+迁移验证通过后，紧接着做了 API 契约修复，仓库状态因此变化：
+
+| 改动 | 文件 |
+|---|---|
+| 实数输入支持、fp8 返回 complex64、batch/`n`/`dim` 支持、非 2 的幂明确报错 | `lowp_fft/__init__.py` |
+| 新增 31 个 API 契约测试 | `tests/test_api_contract.py` |
+| 补 MIT 许可证 | `LICENSE` |
+| 补 GitHub Actions CPU CI（Python 3.10 / 3.12 矩阵） | `.github/workflows/ci.yml` |
+| 更正精度表 / 用法示例 / 测试数 | `README.md` |
+| 更新 API 契约与返回 dtype | `DESIGN.md` |
+| 台账状态校正（M7–M14）+ 新增 A1–A7、M15/M16、N5/N6 | `ISSUES.md` |
+
+**测试结果**：145 个用例 → `139 passed, 4 skipped, 2 xfailed`（`verification-logs/migration-2026-11-25-pytest.log` 已更新）。
+
+---
+
+## 8. 回退方法
 
 ```powershell
 # 1) 把可编辑安装指回旧目录（如果旧目录还在）

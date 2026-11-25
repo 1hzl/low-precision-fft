@@ -47,12 +47,10 @@ for mode in ("fp32", "fp16", "bf16"):
     us = bench(lambda: lowp_fft.fft(xc, **kw))
     print(f"{mode:6s} {str(y.dtype):22s} {sqnr(y, ref):8.2f} {us:9.2f}")
 
-# BFP FP8 只支持一维输入（batch 维未实现），单独测
-x1 = x[0]
-ref1 = torch.fft.fft(x1.to(torch.float64))
-y8 = lowp_fft.fft(x1.to(torch.complex64), precision="fp8")
-us8 = bench(lambda: lowp_fft.fft(x1.to(torch.complex64), precision="fp8"), reps=20)
-print(f"{'fp8':6s} {str(y8.dtype):22s} {sqnr(y8, ref1):8.2f} {us8:9.2f}   (1-D only)")
+# BFP FP8：NumPy 原型，CPU 执行（batch 已支持，但速度慢，只跑 3 次取平均）
+y8 = lowp_fft.fft(xc, precision="fp8")
+us8 = bench(lambda: lowp_fft.fft(xc, precision="fp8"), reps=3)
+print(f"{'fp8':6s} {str(y8.dtype):22s} {sqnr(y8, ref):8.2f} {us8:9.2f}   (CPU prototype)")
 
 # roundtrip
 y16 = lowp_fft.fft(xc, precision="fp16")
@@ -62,4 +60,4 @@ print("\nfp16 roundtrip  max|err| =", float((back.real - x).abs().max()),
 
 b8 = lowp_fft.ifft(y8, precision="fp8")
 print("fp8  roundtrip  shape =", tuple(b8.shape), " dtype =", b8.dtype,
-      " SQNR =", f"{sqnr(b8, x1.to(torch.float64))} dB")
+      " SQNR =", f"{sqnr(b8, x.to(torch.float64))} dB")

@@ -39,13 +39,13 @@
 
 | 序号 | 分类 | 问题描述 | 状态 | 解决思路 |
 |------|------|----------|------|----------|
-| M7 | 技术概念类 | `__init__.py` fft() docstring 遗漏 fp8 支持（只写了 fp16/bf16） | 未解决 | 补文档字符串 |
-| M8 | 技术概念类 | `_bf16_fft_impl` 使用 `except Exception` 裸捕获 | 未解决 | 限定为具体异常类型 |
-| M9 | 技术概念类 | `bfp_fft.py` FP8_MIN_SUBNORMAL 定义但未使用（死代码） | 未解决 | 删除或添加使用场景 |
-| M10 | 技术概念类 | `cufft_fp16.cu` BF16 plan cache 与 FP16 90% 代码重复 | 未解决 | 模板化消除重复 |
-| M11 | 技术概念类 | `bfp_fft.cu` bfp_fft_forward/inverse 高度重复（~230行镜像） | 未解决 | 提取共用 helper |
-| M12 | 工具使用类 | `setup.py` + `build_ext.py` CUDA_HOME 硬编码 Windows 路径 | 未解决 | 改为环境变量优先 |
-| M13 | 环境搭建类 | 无法在 N2920 运行测试（无 GPU/PyTorch） | 未解决 | 需笔记本侧验证全量 pytest |
+| M7 | 技术概念类 | `__init__.py` fft() docstring 遗漏 fp8 支持（只写了 fp16/bf16） | ✅ 已解决 | 2026-11-25 复检：docstring 已含 fp8 |
+| M8 | 技术概念类 | `_bf16_fft_impl` 使用 `except Exception` 裸捕获 | ✅ 已解决 | 已收窄为 `(TypeError, RuntimeError, ValueError)` |
+| M9 | 技术概念类 | `bfp_fft.py` FP8_MIN_SUBNORMAL 定义但未使用（死代码） | ✅ 已解决 | 已删除 |
+| M10 | 技术概念类 | `cufft_fp16.cu` BF16 plan cache 与 FP16 90% 代码重复 | ✅ 已解决 | 已改为 `template<cudaDataType> PlanCache` |
+| M11 | 技术概念类 | `bfp_fft.cu` bfp_fft_forward/inverse 高度重复（~230行镜像） | ✅ 已解决 | 已提取 `bfp_fft_run()` |
+| M12 | 工具使用类 | `setup.py` + `build_ext.py` CUDA_HOME 硬编码 Windows 路径 | ✅ 部分解决 | 两个 Python 构建脚本已改为自动探测；`Makefile` 仍硬编码 v13.3 |
+| M13 | 环境搭建类 | 无法在 N2920 运行测试（无 GPU/PyTorch） | 🟡 部分解决 | 新增 GitHub Actions CPU CI（`tests/test_bfp_fft.py` + `tests/test_api_contract.py`） |
 | M14 | 项目推进类 | ISSUES.md 长期空白模板，未追踪实际问题 | ✅ 已解决 | 本次更新完成 |
 
 ### ⚪ 建议（NIT）
@@ -71,4 +71,33 @@
 
 ---
 
-*文件版本: v2 | 上次更新: 2026-06-05*
+## 四、2026-11-25 复检更新
+
+第三轮复检（逐文件核对 + 迁移后实测）结论：
+
+### 已修复
+
+| 序号 | 问题 | 处理 |
+|---|---|---|
+| A1 | `fp8` 返回 `complex128`，与 README「返回 float8」不符 | 统一返回 `complex64`（PyTorch 无 complex-FP8；与 BF16 路径一致），文档同步 |
+| A2 | `fp8` 不支持 batch，二维输入直接抛 `ValueError: Input length … != N` | 改为按行循环，支持任意 batch 形状 |
+| A3 | `fp8` 忽略 `n` / `dim` | 支持 `n` 补零/截断、`dim` movedim 变换 |
+| A4 | 实数输入 `[..., N]` 直接报错，与 docstring「real or complex」不符 | 实数输入补零虚部提升为 complex64，与 `torch.fft` 对齐 |
+| A5 | 非 2 的幂长度报错信息晦涩（来自 BFPFFT 内部） | 提前校验并给出明确提示，推荐改用 fp16/bf16 |
+| A6 | 无 LICENSE / 无 CI | 补 MIT `LICENSE`；补 `.github/workflows/ci.yml`（CPU 测试矩阵） |
+| A7 | M7–M12 台账未更新 | 见 §二 状态列，6 项中有 5 项代码里早已修复 |
+
+新增 `tests/test_api_contract.py`（31 个用例）覆盖上述契约，测试总数 114 → 145。
+
+### 新发现（未解决）
+
+| 序号 | 分类 | 问题 | 建议 |
+|---|---|---|---|
+| M15 | 技术概念类 | BFP 原型在宽带随机信号上输出能量比理想 FFT 高约 6–7%（纯音/脉冲信号幅度精确，ratio = 1.0000），来源未定位 | 逐 stage 对比量化前后能量，确认是否为共享指数取整偏差；对幅度敏感的下游用法需先验证 |
+| M16 | 技术概念类 | `precision="fp8"` 的 CUDA kernel 仍未接入 API，API 侧走 NumPy 原型（~0.1 s/1024 点） | 融合 dequant→butterfly→requant 单 kernel + batch 化，再接进 `_fp8_fft_impl` |
+| N5 | 文档类 | 缺少 `rfft` / `irfft`（DESIGN 曾列出） | 低精度 rfft 需 cuFFT R2C 计划，工作量独立，暂不列入短期 |
+| N6 | 工具使用类 | `data/sqn-fp16-stats.md`、`data/sqn-bf16-stats.md` 为 GBK 编码，`verification-logs/README.md` 二次编码乱码 | 统一转 UTF-8 |
+
+---
+
+*文件版本: v3 | 上次更新: 2026-11-25（第三轮复检：API 契约修复 + 台账状态校正）*

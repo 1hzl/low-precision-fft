@@ -1,8 +1,9 @@
 """Low-precision FFT for PyTorch.
 
-Provides a unified API for FP32, FP16, BF16, and (future) FP8 FFT operations.
-Uses a custom cuFFT Xt extension for native FP16 when available, with fallback
-to PyTorch's built-in torch.fft.
+Provides a unified API for FP32, FP16, BF16 and FP8 FFT/IFFT.
+FP16/BF16 use a custom cuFFT Xt extension for native half-precision execution
+when available; FP8 uses a block floating-point (BFP) prototype; everything
+falls back to ``torch.fft`` with a warning when the fast path is unavailable.
 """
 
 import math
@@ -28,16 +29,23 @@ except ImportError:
     pass
 
 
+_NORM_MODES = ("backward", "ortho", "forward")
+
+
 def _maybe_complex(tensor: torch.Tensor) -> torch.Tensor:
-    """Convert real tensor [..., 2] to complex if needed."""
+    """Normalise input to a complex tensor.
+
+    - complex input is returned unchanged;
+    - real input whose last dim is 2 is interpreted as interleaved
+      (real, imag) pairs, matching the ``[..., 2]`` convention;
+    - any other real input is promoted to ``complex64``, mirroring
+      ``torch.fft`` (a real signal has zero imaginary part).
+    """
     if tensor.is_complex():
         return tensor
-    if tensor.size(-1) == 2:
+    if tensor.dim() > 0 and tensor.size(-1) == 2:
         return torch.view_as_complex(tensor)
-    raise ValueError(
-        f"Cannot interpret tensor of shape {tensor.shape} as complex. "
-        f"Expected complex dtype or last dim == 2."
-    )
+    return tensor.to(torch.complex64)
 
 
 def _fp16_fft_impl(
@@ -216,6 +224,83 @@ def _bf16_fft_impl(
         )
 
 
+def _fp8_fft_impl(
+    input_complex: torch.Tensor,
+    n: Optional[int],
+    dim: int,
+    norm: str,
+    direction: str,
+) -> torch.Tensor:
+    """Shared FP8 (BFP) FFT/IFFT implementation used by fft() and ifft().
+
+    Runs the pure-NumPy block floating-point prototype
+    (:class:`lowp_fft.bfp_fft.BFPFFT`) on the CPU, then moves the result back
+    to the input device.
+
+    Contract
+    --------
+    - Supports arbitrary batch shapes, any ``dim`` and ``n`` (pad/truncate),
+      because the transform is applied row by row along the last axis.
+    - The FFT length must be a power of two (radix-2 BFP).
+    - Output dtype is ``complex64``: PyTorch has no complex-FP8 dtype, and
+      ``complex64`` matches the BF16 path. The *values* carry FP8 E4M3
+      precision (~21 dB SQNR), the container is full precision.
+    """
+    import numpy as np
+
+    from lowp_fft.bfp_fft import BFPFFT
+
+    if norm not in _NORM_MODES:
+        raise ValueError(
+            f"norm='{norm}' is not valid; choose one of {_NORM_MODES}"
+        )
+
+    n_fft = int(n) if n is not None else int(input_complex.size(dim))
+    if n_fft <= 0:
+        raise ValueError(f"FFT size must be positive, got {n_fft}")
+    if n_fft & (n_fft - 1):
+        raise ValueError(
+            f"precision='fp8' (block floating-point, radix-2) requires a "
+            f"power-of-two FFT length, got n={n_fft}. "
+            f"Use precision='fp16' or 'bf16' for other sizes."
+        )
+
+    device = input_complex.device
+    x = input_complex.movedim(dim, -1).contiguous()
+    arr = np.asarray(x.detach().cpu().numpy(), dtype=np.complex128)
+
+    if arr.shape[-1] > n_fft:
+        arr = arr[..., :n_fft]
+    elif arr.shape[-1] < n_fft:
+        pad = [(0, 0)] * (arr.ndim - 1) + [(0, n_fft - arr.shape[-1])]
+        arr = np.pad(arr, pad)
+
+    batch_shape = arr.shape[:-1]
+    flat = arr.reshape(-1, n_fft)
+    bfp = BFPFFT(n_fft)
+    fn = bfp.forward if direction == "forward" else bfp.inverse
+    out = np.empty_like(flat)
+    for row in range(flat.shape[0]):
+        out[row] = fn(flat[row])
+
+    result = torch.from_numpy(out.reshape(*batch_shape, n_fft))
+    result = result.to(torch.complex64).to(device).movedim(-1, dim)
+
+    # BFP forward is unnormalised, BFP inverse already divides by N.
+    scale = float(n_fft)
+    if direction == "forward":
+        if norm == "ortho":
+            result = result / math.sqrt(scale)
+        elif norm == "forward":
+            result = result / scale
+    else:
+        if norm == "ortho":
+            result = result * math.sqrt(scale)
+        elif norm == "forward":
+            result = result * scale
+    return result
+
+
 def fft(
     input: torch.Tensor,
     n: Optional[int] = None,
@@ -228,21 +313,28 @@ def fft(
 
     Precision modes:
         - ``"fp32"`` (default): Standard torch.fft.fft in complex64.
-        - ``"fp16"``: cuFFT Xt API via CUDA C++ extension (complex32).
-        - ``"bf16"``: cuFFT BF16 via CUDA C++ extension (bfloat16 pair).
-          Requires Ampere+ (sm_80+). Volta falls back to FP32 compute.
-        - ``"fp8"``: Custom Block Floating-Point (BFP) FFT via Python
-          prototype. Per-stage shared exponent, ~21 dB SQNR.
+        - ``"fp16"``: cuFFT Xt API via CUDA C++ extension (complex32 in,
+          complex32 out).
+        - ``"bf16"``: cuFFT BF16 via CUDA C++ extension. Requires Ampere+
+          (sm_80+); Volta and CPU fall back to FP32 compute + BF16 truncate.
+          Returns complex64.
+        - ``"fp8"``: Custom Block Floating-Point (BFP) FFT (FP8 E4M3,
+          ~21 dB SQNR). Runs the NumPy prototype on the CPU; supports batch
+          shapes, ``n`` and ``dim``, but the FFT length must be a power of
+          two. Returns complex64 (PyTorch has no complex-FP8 dtype).
 
     Args:
-        input: Input tensor (real or complex).
-        n: FFT size (pads/truncates if != input size along dim).
+        input: Input tensor. Complex tensors are used as-is; a real tensor
+            with last dim == 2 is read as interleaved (real, imag) pairs;
+            any other real tensor is promoted to complex64 (zero imaginary
+            part), matching ``torch.fft``.
+        n: FFT size (pads with zeros / truncates if != input size along dim).
         dim: Dimension along which to compute FFT.
         norm: Normalization mode ("forward", "backward", "ortho").
-        precision: "fp32", "fp16", "bf16", or "fp8". None defaults to input dtype.
+        precision: "fp32", "fp16", "bf16", or "fp8". None means "fp32".
 
     Returns:
-        Complex tensor in the requested precision.
+        Complex tensor: complex32 for FP16, complex64 otherwise.
     """
     input_complex = _maybe_complex(input)
 
@@ -258,18 +350,7 @@ def fft(
         return _bf16_fft_impl(input_complex, n, dim, norm, "forward")
 
     if precision == "fp8":
-        from lowp_fft.bfp_fft import BFPFFT
-        x_np = input_complex.cpu().numpy()
-        bfp = BFPFFT(x_np.shape[-1])
-        result_np = bfp.forward(x_np)
-        result = torch.from_numpy(result_np).to(input_complex.device)
-        if norm == "ortho":
-            n_dim = float(input_complex.size(dim))
-            result = result / math.sqrt(max(1, n_dim))
-        elif norm == "forward":
-            n_dim = float(input_complex.size(dim))
-            result = result / n_dim
-        return result
+        return _fp8_fft_impl(input_complex, n, dim, norm, "forward")
 
     raise ValueError(
         f"Unknown precision '{precision}'. Choose 'fp32', 'fp16', 'bf16', or 'fp8'."
@@ -299,18 +380,7 @@ def ifft(
         return _bf16_fft_impl(input_complex, n, dim, norm, "inverse")
 
     if precision == "fp8":
-        from lowp_fft.bfp_fft import BFPFFT
-        x_np = input_complex.cpu().numpy()
-        bfp = BFPFFT(x_np.shape[-1])
-        result_np = bfp.inverse(x_np)
-        result = torch.from_numpy(result_np).to(input_complex.device)
-        if norm == "ortho":
-            n_dim = float(input_complex.size(dim))
-            result = result * math.sqrt(max(1, n_dim))
-        elif norm == "forward":
-            n_dim = float(input_complex.size(dim))
-            result = result * n_dim
-        return result
+        return _fp8_fft_impl(input_complex, n, dim, norm, "inverse")
 
     raise ValueError(f"Unknown precision '{precision}'.")
 

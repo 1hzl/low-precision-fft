@@ -70,20 +70,28 @@ cuFFT 仅支持 GPU。CPU 侧需要自研：
 ## 三、API 设计
 
 ```python
-# 新增接口
-torch.fft.fft(input, n=None, dim=-1, norm=None, *, precision=None)
-torch.fft.ifft(input, n=None, dim=-1, norm=None, *, precision=None)
-torch.fft.rfft(input, n=None, dim=-1, norm=None, *, precision=None)
-torch.fft.irfft(input, n=None, dim=-1, norm=None, *, precision=None)
+# 已实现接口（低精度以关键字参数 precision 选择，保持与 torch.fft 兼容）
+lowp_fft.fft(input, n=None, dim=-1, norm="backward", *, precision=None)
+lowp_fft.ifft(input, n=None, dim=-1, norm="backward", *, precision=None)
 
-# precision: "fp16" | "bf16" | "fp8" | None（默认 FP32）
-# 返回 dtype 与 precision 一致
+# precision: "fp32" | "fp16" | "bf16" | "fp8"，None 等价于 "fp32"
+# rfft / irfft 尚未实现（待补）
 ```
+
+**返回 dtype**（PyTorch 没有 complex-FP8 类型，故只有 FP16 保留窄 dtype）：
+
+| precision | 后端 | 输出 dtype | 备注 |
+|---|---|---|---|
+| `"fp32"` / `None` | `torch.fft` | complex64 / complex128 | 与输入一致 |
+| `"fp16"` | cuFFT Xt | complex32 | 原生半精度，含 autograd |
+| `"bf16"` | cuFFT Xt | complex64 | 数值精度 BF16，容器为 complex64 |
+| `"fp8"` | NumPy BFP 原型 | complex64 | 数值精度 FP8 E4M3，长度须为 2 的幂 |
 
 **行为**：
 - `precision=None` → 现有行为不变（向后兼容）
-- `precision="fp16"` → CUDA 走 cuFFT，CPU 走自研 kernel，返回 `float16`
-- `precision="fp8"` → 全部自研 kernel，返回 `float8_e4m3fn`
+- `precision="fp16"/"bf16"` → CUDA 走 cuFFT Xt；CPU、`n`/`dim` 非默认值、pre-Ampere 的 BF16 会**降级到 `torch.fft` 并 warning**
+- `precision="fp8"` → 纯 NumPy 块浮点，支持 batch/`n`/`dim`；非 2 的幂抛 `ValueError`
+- 输入可以是复数张量、`[..., 2]` 实虚交错张量，或普通实数张量（补零虚部）
 
 ---
 
