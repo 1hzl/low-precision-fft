@@ -141,7 +141,7 @@ lowp_fft.fft(x, precision=...)
 |---|---|---|
 | `lowp_fft/` | Python 包：`__init__.py` API、`_autograd.py`、`bfp_fft.py` 原型、`csrc/cufft_fp16.cu` 扩展 | 4 文件，~950 行 |
 | `src/cuda/` | 独立 CUDA 程序：BFP kernel、FP32/FP16 基准、FP8 硬件验证、hello world | 7 文件，~2 240 行 |
-| `tests/` | 5 个测试文件（105 个测试函数 → 145 个用例）+ 10 个 benchmark/仿真脚本 | ~5 900 行 Python（含脚本） |
+| `tests/` | 5 个测试文件（110 个测试函数 → 150 个用例）+ 10 个 benchmark/仿真脚本 | ~6 000 行 Python（含脚本） |
 | `data/` | 47 份 CSV 原始数据 + 分析报告（SQNR、吞吐、消融） | ~5 800 行 |
 | `docs/` | 验证报告、验证指南、误差模型、策略对比、中期检查报告、sprint 报告、实施计划 | 10 份 |
 | `paper-notes/` | 4 篇论文笔记 + 3 份 PDF（BCA 2505.00582、BFP 2605.28451、2209.05433、2104.11471） | ~600 行 |
@@ -158,12 +158,12 @@ lowp_fft.fft(x, precision=...)
 | 任务书条目 | 状态 | 说明 |
 |---|---|---|
 | 一-1 资料调研与方向确认 | ✅ | cuFFT Xt、PyTorch 扩展机制、BFP 论文调研齐全 |
-| 一-2 PyTorch 社区规范研究 | ❌ | 未启动 |
+| 一-2 PyTorch 社区规范研究 | 🟡 ~50% | 2026-11-25 调研上游 half FFT 现状与贡献路径（[`docs/pytorch-community-notes.md`](pytorch-community-notes.md)）；PR 流程未实操 |
 | 一-3 多架构测试环境（x86/ARM/RISC-V） | 🟡 ~30% | GPU 侧 7 机就绪；CPU 多架构环境未搭建 |
 | 二-1 低精度 FFT 算法建模 | ✅ | 误差模型 + 策略对比 + BFP 模型 |
 | 二-2 GPU CUDA 内核开发 | ✅ | cuFFT 封装 + BFP kernel |
 | 二-3 **CPU 端 SIMD 多架构适配** | 🟡 ~10% | 2026-11-25 完成调研与工具链探针（[`docs/cpu-simd-fft-survey.md`](cpu-simd-fft-survey.md)、`src/cpu/avx2_probe.cpp`）；AVX2 kernel 未写 |
-| 二-4 PyTorch 接口封装 | ✅ | 统一 API + autograd + 145 项测试 |
+| 二-4 PyTorch 接口封装 | ✅ | 统一 API + autograd + 150 项测试 |
 | 三-1 性能与精度基准（含 LLM 场景） | 🟡 ~50% | 微基准齐全，LLM 端到端未做 |
 | 三-2 代码质量与文档 | 🟡 ~92% | 两轮审查、文档齐全；缺 Usage Guide，CI 已补 CPU 版 |
 | 三-3 社区首次 PR | ❌ | 未启动 |
@@ -189,6 +189,7 @@ lowp_fft.fft(x, precision=...)
 | 8 | `fft()` docstring："Input tensor (real or complex)" | 纯实数 `[..., N]` 输入会报错 | ✅ 实数输入补零虚部，与 `torch.fft` 对齐 |
 | 9 | README / PLAN："FP16 1.4–2.8× 加速" | 那是 raw cuFFT 基准；Python API 端到端没有加速（见 §4.3） | 🟡 摘要已注明，`PLAN.md` 未改 |
 | 10 | `ISSUES.md`：M7/M8/M9/M10/M11/M12 标"未解决" | 代码里**均已修复**，只是台账没更新 | ✅ 台账已校正（v3） |
+| 11 | `precision="fp16"` 在 CPU 上应可用 | 实测直接抛 `MKL FFT doesn't support tensors of type: Half`（回退把 complex32 喂给 torch.fft） | ✅ 改为 complex64 计算 + complex32 量化，补 5 例 |
 
 `ISSUES.md` 已升级为 v3：状态校正 + 新增 A1–A7（本次修复）与 M15/M16（新发现）。
 

@@ -118,7 +118,15 @@ def _fp16_fft_impl(
             UserWarning,
         )
 
-    return torch.fft.fft(input_half, n=n, dim=dim, norm=norm) if direction == "forward" else torch.fft.ifft(input_half, n=n, dim=dim, norm=norm)
+    # Fallback: compute in complex64, then quantise the result to complex32.
+    # Upstream torch.fft rejects complex32 on CPU ("MKL FFT doesn't support
+    # tensors of type: Half"), so passing input_half straight through raises.
+    out = (
+        torch.fft.fft(input_half.to(torch.complex64), n=n, dim=dim, norm=norm)
+        if direction == "forward"
+        else torch.fft.ifft(input_half.to(torch.complex64), n=n, dim=dim, norm=norm)
+    )
+    return out.to(torch.complex32)
 
 
 def _supports_bf16_cufft() -> bool:

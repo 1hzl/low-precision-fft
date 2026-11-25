@@ -87,7 +87,7 @@ y = lowp_fft.fft(x, n=512, dim=-1, norm="ortho", precision="fp8")
 想验证本项目的结果？→ 打开 [`docs/VERIFY.md`](docs/VERIFY.md)，按步骤跑。
 
 - CPU 路径（1 分钟，无 GPU）：BFP 算法 + API 契约测试
-- GPU 路径（2 分钟，需 CUDA）：全量 145 个测试（139 passed + 4 skipped + 2 xfailed，见 `verification-logs/`）
+- GPU 路径（2 分钟，需 CUDA）：全量 150 个测试（144 passed + 4 skipped + 2 xfailed，见 `verification-logs/`）
 
 ---
 

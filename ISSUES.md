@@ -30,7 +30,7 @@
 |------|------|----------|------|----------|
 | M1 | 文档类 | README 精度表 SQNR 值虚高 2-5 倍（FP16标~100dB实际~60dB, BFP标~40dB实际~22dB） | ✅ 已解决 | 用 sprint-3.4-final-report.md 实测数据替换，加数据来源标注 (commit a8154cd) |
 | M2 | 技术概念类 | CPU SIMD 多架构适配未启动（`src/cpu/` 空目录）— 任务书核心要求 | 🟡 进行中 | 2026-11-25：完成资料调研 `docs/cpu-simd-fft-survey.md` + 工具链探针 `src/cpu/avx2_probe.cpp`（AVX2/F16C/FMA 已验证可用）；kernel 待写 |
-| M3 | 社区规范类 | PyTorch 社区贡献（Initial PR + Discuss 讨论）未启动 | 未解决 | 需先完成 CPU SIMD + LLM 验证，再启动 PR 流程 |
+| M3 | 社区规范类 | PyTorch 社区贡献（Initial PR + Discuss 讨论）未启动 | 🟡 调研完成 | 已摸清上游现状与贡献路径（`docs/pytorch-community-notes.md`）：CPU 侧 half FFT 是真空；建议 Phase 5 出数据后先开 issue/Discuss，再决定 PR 形态 |
 | M4 | 项目推进类 | LLM 微调场景应用验证未开展（任务书三-1 要求） | 未解决 | 需选型 LLM 微调中 FFT 使用路径，构建测试集 |
 | M5 | 社区规范类 | PyTorch 社区规范研究未开展（Contribution Guide / CI/CD / PR 流程） | 未解决 | PR 提交前需完成 |
 | M6 | 环境搭建类 | 多架构 CPU 测试环境未搭建（x86_64/ARM64/RISC-V 交叉编译） | 未解决 | 需确认资源，可能需租用 ARM 云实例 |
@@ -86,8 +86,9 @@
 | A5 | 非 2 的幂长度报错信息晦涩（来自 BFPFFT 内部） | 提前校验并给出明确提示，推荐改用 fp16/bf16 |
 | A6 | 无 LICENSE / 无 CI | 补 MIT `LICENSE`；补 `.github/workflows/ci.yml`（CPU 测试矩阵） |
 | A7 | M7–M12 台账未更新 | 见 §二 状态列，6 项中有 5 项代码里早已修复 |
+| A8 | **CPU 上 `precision="fp16"` 直接崩溃**：回退路径把 `complex32` 喂给 `torch.fft`，报 `MKL FFT doesn't support tensors of type: Half` | 回退改为"complex64 计算 → 结果量化回 complex32"，并补 5 个 CPU fp16 用例（2026-11-25 社区调研时发现） |
 
-新增 `tests/test_api_contract.py`（31 个用例）覆盖上述契约，测试总数 114 → 145。
+新增 `tests/test_api_contract.py`（36 个用例）覆盖上述契约，测试总数 114 → 150。
 
 ### 新发现（未解决）
 
@@ -100,4 +101,4 @@
 
 ---
 
-*文件版本: v3 | 上次更新: 2026-11-25（第三轮复检：API 契约修复 + 台账状态校正）*
+*文件版本: v3.1 | 上次更新: 2026-11-25（第三轮复检：API 契约修复 + 社区调研 + CPU fp16 崩溃修复）*

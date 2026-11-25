@@ -274,14 +274,24 @@ class TestPublicAPI:
         assert torch.allclose(result, expected)
 
     def test_cpu_fp16_fallback(self):
-        """FP16 path on CPU warns about fallback, then fails because MKL
-        does not support Half tensors. This is expected — FP16 FFT requires CUDA."""
+        """FP16 on CPU warns, then emulates FP16 via complex64 compute +
+        complex32 quantisation.
+
+        Upstream ``torch.fft`` rejects complex32 on CPU
+        (``MKL FFT doesn't support tensors of type: Half``), so passing the
+        half tensor straight through used to raise. The fallback now computes
+        in complex64 and rounds the result back to complex32 (2026-11-25).
+        """
         import lowp_fft
         x = torch.randn(64, dtype=torch.float32)
         x_c = torch.view_as_complex(x.reshape(-1, 2)).to(torch.complex32)
         with pytest.warns(UserWarning, match="not CUDA"):
-            with pytest.raises(RuntimeError, match="MKL|Half|not supported"):
-                lowp_fft.fft(x_c, precision="fp16")
+            result = lowp_fft.fft(x_c, precision="fp16")
+        assert result.dtype == torch.complex32
+        ref = torch.fft.fft(x_c.to(torch.complex64))
+        rel = float((result.to(torch.complex64) - ref).abs().max()
+                    / ref.abs().max())
+        assert rel < 5e-3, f"fp16 CPU fallback relative error too large: {rel}"
 
     # ── fp16 fallback via n/dim ───────────────────────────────────
 
