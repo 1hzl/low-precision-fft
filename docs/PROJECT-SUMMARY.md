@@ -1,6 +1,6 @@
 # 低精度 FFT 项目总结
 
-> 整理日期：2026-11-25 · 依据：仓库代码（310 个提交）、《中期检查报告》、《任务书》20261124、`data/` 实验数据，以及迁移到本目录后的实测复现
+> 整理日期：2026-11-25 · 依据：仓库代码（311 个提交，含迁移提交）、《中期检查报告》、《任务书》20261124、`data/` 实验数据，以及迁移到本目录后的实测复现
 >
 > 配套文档：[迁移记录](../MIGRATION.md) · [独立验证报告](VERIFICATION-REPORT.md) · [验证指南](VERIFY.md) · [设计文档](../DESIGN.md)
 
@@ -110,7 +110,7 @@ lowp_fft.fft(x, precision=...)
 | raw cuFFT FP16 vs FP32 | 平均 1.03×，最好 1.31×（N=512），最差 0.68× | `data/benchmark-report.md`；**FP16 并非普遍更快** |
 | BFP CUDA kernel v0 vs cuFFT FP16 | 0.01 – 0.15×（慢 7–100×） | 研究级 kernel，无共享内存/warp 优化，且 batch 无加速 |
 | BFP Python 原型 | ~0.1–0.25 s / 1024 点 | 纯 Python 逐元素循环，比 cuFFT 慢 4–5 个数量级，**仅供算法验证** |
-| Python API 层（本次实测） | fp32 11 µs、fp16 245 µs、bf16 60–450 µs | dtype 转换 + wrapper 开销吃掉全部收益，小尺寸上低精度反而更慢 |
+| Python API 层（本次实测，batch=8, N=1024） | fp32 11–14 µs；fp16 29–263 µs；bf16 59–447 µs（波动大，随 GPU 频率状态变化） | dtype 转换 + wrapper 开销吃掉全部收益，小尺寸上低精度反而更慢 |
 
 ⚠️ README / PLAN 里的"FP16 1.4–2.8× 加速"来自 **raw cuFFT 基准**，不是 Python API 的端到端表现，引用时需注明。
 
@@ -149,7 +149,7 @@ lowp_fft.fft(x, precision=...)
 | `资料/`、`会议/` | 任务书、立项申报书、经费记录、第一次组会 PPT、参考文献 PDF | — |
 | 根目录 | README / DESIGN / PLAN / TODO / ISSUES / REVIEW / PROJECT-RULES / LAPTOP-CHANGES（1 120 行开发日志） | — |
 
-统计口径：26 个 `.py`、7 个 CUDA/C++ 文件、67 个 `.md`、47 个 `.csv`；Git 历史 310 个提交。
+统计口径：26 个 `.py`、7 个 CUDA/C++ 文件、67 个 `.md`、47 个 `.csv`；Git 历史 310 个提交（截至迁移前）。
 
 ---
 
