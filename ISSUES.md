@@ -29,7 +29,7 @@
 | 序号 | 分类 | 问题描述 | 状态 | 解决思路 |
 |------|------|----------|------|----------|
 | M1 | 文档类 | README 精度表 SQNR 值虚高 2-5 倍（FP16标~100dB实际~60dB, BFP标~40dB实际~22dB） | ✅ 已解决 | 用 sprint-3.4-final-report.md 实测数据替换，加数据来源标注 (commit a8154cd) |
-| M2 | 技术概念类 | CPU SIMD 多架构适配未启动（`src/cpu/` 空目录）— 任务书核心要求 | 未解决 | 需确认多架构编译环境（x86 AVX2/ARM NEON），优先 x86 |
+| M2 | 技术概念类 | CPU SIMD 多架构适配未启动（`src/cpu/` 空目录）— 任务书核心要求 | 🟡 进行中 | 2026-11-25：完成资料调研 `docs/cpu-simd-fft-survey.md` + 工具链探针 `src/cpu/avx2_probe.cpp`（AVX2/F16C/FMA 已验证可用）；kernel 待写 |
 | M3 | 社区规范类 | PyTorch 社区贡献（Initial PR + Discuss 讨论）未启动 | 未解决 | 需先完成 CPU SIMD + LLM 验证，再启动 PR 流程 |
 | M4 | 项目推进类 | LLM 微调场景应用验证未开展（任务书三-1 要求） | 未解决 | 需选型 LLM 微调中 FFT 使用路径，构建测试集 |
 | M5 | 社区规范类 | PyTorch 社区规范研究未开展（Contribution Guide / CI/CD / PR 流程） | 未解决 | PR 提交前需完成 |

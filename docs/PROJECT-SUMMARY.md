@@ -162,7 +162,7 @@ lowp_fft.fft(x, precision=...)
 | 一-3 多架构测试环境（x86/ARM/RISC-V） | 🟡 ~30% | GPU 侧 7 机就绪；CPU 多架构环境未搭建 |
 | 二-1 低精度 FFT 算法建模 | ✅ | 误差模型 + 策略对比 + BFP 模型 |
 | 二-2 GPU CUDA 内核开发 | ✅ | cuFFT 封装 + BFP kernel |
-| 二-3 **CPU 端 SIMD 多架构适配** | ❌ **0%** | 任务书核心要求，`src/cpu/` 至今为空 |
+| 二-3 **CPU 端 SIMD 多架构适配** | 🟡 ~10% | 2026-11-25 完成调研与工具链探针（[`docs/cpu-simd-fft-survey.md`](cpu-simd-fft-survey.md)、`src/cpu/avx2_probe.cpp`）；AVX2 kernel 未写 |
 | 二-4 PyTorch 接口封装 | ✅ | 统一 API + autograd + 145 项测试 |
 | 三-1 性能与精度基准（含 LLM 场景） | 🟡 ~50% | 微基准齐全，LLM 端到端未做 |
 | 三-2 代码质量与文档 | 🟡 ~92% | 两轮审查、文档齐全；缺 Usage Guide，CI 已补 CPU 版 |
@@ -198,7 +198,7 @@ lowp_fft.fft(x, precision=...)
 
 ### P0 — 决定项目成败
 
-1. **CPU SIMD 多架构适配完全空白**。`src/cpu/` 为空；x86 AVX2/AVX-512、ARM NEON、RISC-V RVV 全部未开始。CPU 侧没有 cuFFT 这类库可用，蝶形必须从 intrinsic 写起，工作量最大。
+1. **CPU SIMD 多架构适配仍待实现**。2026-11-25 已完成资料调研与工具链探针（[`docs/cpu-simd-fft-survey.md`](cpu-simd-fft-survey.md)），路线定为"FP16 存储 + FP32 计算"（本机无 AVX-512-FP16，x86 消费级没有原生 FP16 算术）；AVX2 蝶形 kernel 本身尚未编写，工作量仍然最大。
 2. **BFP 只有 Python 原型接入了 API**。`precision="fp8"` 走的是 CPU 上的 NumPy 循环（0.1–0.25 s/次），CUDA kernel 是独立 exe。所谓"FP8 加速"目前无法在真实负载中体现，需要：融合 dequant→butterfly→requant 为单 kernel、支持 batch、接入 Python API。
 
 ### P1 — 决定应用价值
@@ -220,7 +220,7 @@ lowp_fft.fft(x, precision=...)
 
 | 阶段 | 内容 | 验收 |
 |---|---|---|
-| Phase 5（P0） | x86 AVX2 FFT（FP16）→ ARM NEON → 可选 RVV；统一 `cpu_fft_fp16` C 接口，编译期宏做指令集分派 | `lowp_fft.fft(x.cpu(), precision="fp16")` 可用，精度与 GPU 一致 |
+| Phase 5（P0） | x86 AVX2 FFT（FP16 存储 / FP32 计算）→ ARM NEON → 可选 RVV；统一 `cpu_fft_fp16` C 接口，编译期宏做指令集分派（设计决定 D1–D7 见 [CPU SIMD 调研](cpu-simd-fft-survey.md)） | `lowp_fft.fft(x.cpu(), precision="fp16")` 可用，SQNR ≥ 55 dB |
 | Phase 6（P1） | ① BFP kernel 融合 + batch 化并接入 API；② 基于 BCA 的 LLM 微调端到端验证（N=512/1024/2048/4096） | kernel ≥ 0.3× FP16；loss 曲线与 FP32 偏差在阈值内 |
 | Phase 7（P2） | 研读 Contribution Guide、补 Usage Guide / CI、整理首个 PR | PR 提交并有社区反馈 |
 | Phase 8 | 结题报告、论文投稿、答辩材料 | 结题验收 |
