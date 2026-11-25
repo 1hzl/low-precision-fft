@@ -32,6 +32,27 @@ except ImportError:
 _NORM_MODES = ("backward", "ortho", "forward")
 
 
+def _apply_norm(result: torch.Tensor, nd: float, norm: str, direction: str) -> torch.Tensor:
+    """Apply ``torch.fft``'s normalisation convention to an unnormalised FFT.
+
+    ``backward`` (default): forward unnormalised, inverse scaled by 1/N.
+    ``ortho``: both directions scaled by 1/sqrt(N).
+    ``forward``: forward scaled by 1/N, inverse unnormalised.
+    """
+    nd = float(max(1.0, nd))
+    if direction == "forward":
+        if norm == "ortho":
+            return result / math.sqrt(nd)
+        if norm == "forward":
+            return result / nd
+        return result
+    if norm == "backward":
+        return result / nd
+    if norm == "ortho":
+        return result / math.sqrt(nd)
+    return result
+
+
 def _maybe_complex(tensor: torch.Tensor) -> torch.Tensor:
     """Normalise input to a complex tensor.
 
@@ -65,6 +86,19 @@ def _fp16_fft_impl(
     else:
         input_half = input_complex.to(torch.complex32)
 
+    # ── CPU: native kernel, FP16 storage + FP32 compute (Phase 5) ──
+    if not input_half.is_cuda and norm in _NORM_MODES:
+        from lowp_fft import cpu as _cpu_backend  # noqa: E402
+
+        if _cpu_backend.available():
+            out = _cpu_backend.fft_lastdim(
+                input_half, n=n, dim=dim, inverse=(direction == "inverse")
+            )
+            if out is not None:
+                return _cpu_backend.apply_norm(
+                    out, float(out.size(dim)), norm, direction
+                )
+
     fast_path = (
         _cufft_ext is not None
         and input_half.is_cuda
@@ -72,7 +106,7 @@ def _fp16_fft_impl(
         and dim == -1
     )
 
-    if fast_path and norm in ("backward", "ortho", "forward"):
+    if fast_path and norm in _NORM_MODES:
         contig = input_half.contiguous()
         if torch.is_grad_enabled():
             from lowp_fft._autograd import FFTFP16, IFFTFP16  # noqa: E402
@@ -81,40 +115,32 @@ def _fp16_fft_impl(
         else:
             fn = _cufft_ext.fft_fp16_forward if direction == "forward" else _cufft_ext.ifft_fp16_forward
             result = fn(contig)
-
-        n_dim = float(input_half.size(dim))
-        if direction == "inverse":
-            # cuFFT Xt returns unnormalised IFFT; match torch "backward" /N default
-            result = result / n_dim
-            if norm == "ortho":
-                result = result * math.sqrt(max(1, n_dim))
-            elif norm == "forward":
-                result = result * n_dim
-        else:
-            # cuFFT Xt returns unnormalised FFT; match torch norm conventions
-            if norm == "ortho":
-                result = result / math.sqrt(max(1, n_dim))
-            elif norm == "forward":
-                result = result / n_dim
-        return result
+        # cuFFT Xt returns an unnormalised transform in both directions
+        return _apply_norm(result, float(input_half.size(dim)), norm, direction)
 
     else:
         reasons = []
         if _cufft_ext is None:
             reasons.append("cuFFT FP16 extension not loaded")
         if not input_half.is_cuda:
-            reasons.append("input is not CUDA")
+            from lowp_fft import cpu as _cpu_backend  # noqa: E402
+            if _cpu_backend.simd_width() == 0:
+                reasons.append("CPU backend not built")
+            elif not _cpu_backend.available():
+                reasons.append("CPU lacks AVX2 for the AVX2 build")
+            else:
+                reasons.append("CPU kernel rejected this request "
+                               "(size must be a power of two)")
         if n is not None:
-            reasons.append(f"n={n} (only n=None supported)")
+            reasons.append(f"n={n} (CUDA fast path only supports n=None)")
         if dim != -1:
-            reasons.append(f"dim={dim} (only dim=-1 supported)")
+            reasons.append(f"dim={dim} (CUDA fast path only supports dim=-1)")
         if not reasons:
             reasons.append(f"norm='{norm}' not in valid fast-path modes "
                            "(backward, ortho, forward)")
         warnings.warn(
-            f"cuFFT FP16 fast path unavailable ({'; '.join(reasons)}); "
-            f"falling back to torch.fft. Use n=None, dim=-1, CUDA tensor "
-            f"for native FP16 acceleration.",
+            f"Native low-precision FFT unavailable ({'; '.join(reasons)}); "
+            f"falling back to torch.fft FP32 compute + FP16 truncate.",
             UserWarning,
         )
 

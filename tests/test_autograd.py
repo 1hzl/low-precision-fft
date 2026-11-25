@@ -4,6 +4,7 @@ import pytest
 import torch
 import sys
 import os
+import warnings
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -273,25 +274,41 @@ class TestPublicAPI:
         expected = torch.fft.fft(x)
         assert torch.allclose(result, expected)
 
-    def test_cpu_fp16_fallback(self):
-        """FP16 on CPU warns, then emulates FP16 via complex64 compute +
-        complex32 quantisation.
+    def test_cpu_fp16_fallback(self, monkeypatch):
+        """With the native CPU kernel disabled, FP16 falls back to complex64
+        compute + complex32 quantisation and warns.
 
         Upstream ``torch.fft`` rejects complex32 on CPU
         (``MKL FFT doesn't support tensors of type: Half``), so passing the
-        half tensor straight through used to raise. The fallback now computes
-        in complex64 and rounds the result back to complex32 (2026-11-25).
+        half tensor straight through would raise; the fallback avoids that.
         """
         import lowp_fft
+        from lowp_fft import cpu as cpu_backend
+
+        monkeypatch.setattr(cpu_backend, "available", lambda: False)
         x = torch.randn(64, dtype=torch.float32)
         x_c = torch.view_as_complex(x.reshape(-1, 2)).to(torch.complex32)
-        with pytest.warns(UserWarning, match="not CUDA"):
+        with pytest.warns(UserWarning, match="unavailable"):
             result = lowp_fft.fft(x_c, precision="fp16")
         assert result.dtype == torch.complex32
         ref = torch.fft.fft(x_c.to(torch.complex64))
         rel = float((result.to(torch.complex64) - ref).abs().max()
                     / ref.abs().max())
         assert rel < 5e-3, f"fp16 CPU fallback relative error too large: {rel}"
+
+    def test_cpu_fp16_native_path(self):
+        """With the kernel available, no warning is emitted and dtype stays
+        complex32 (Phase 5 native path)."""
+        import lowp_fft
+        from lowp_fft import cpu as cpu_backend
+
+        if not cpu_backend.available():
+            pytest.skip("native CPU kernel unavailable")
+        x = torch.randn(64, dtype=torch.complex64).to(torch.complex32)
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", UserWarning)
+            result = lowp_fft.fft(x, precision="fp16")
+        assert result.dtype == torch.complex32
 
     # ── fp16 fallback via n/dim ───────────────────────────────────
 

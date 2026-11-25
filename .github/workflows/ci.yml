@@ -34,4 +34,4 @@ jobs:
         run: python -m pip install -e . --no-build-isolation
 
       - name: Run CPU tests
-        run: python -m pytest tests/test_bfp_fft.py tests/test_api_contract.py -q
+        run: python -m pytest tests/test_bfp_fft.py tests/test_api_contract.py tests/test_cpu_fft.py -q

@@ -125,7 +125,31 @@ fma(3*5+7) = 22.0
 
 ---
 
-## 8. 参考链接汇总
+## 8. Phase 5 v1 实现结果（2026-11-25）
+
+按上述 D1–D4 落地了第一版，代码见 [`src/cpu/cpu_fft.cpp`](../src/cpu/cpu_fft.cpp)（约 290 行）与 [`lowp_fft/cpu.py`](../lowp_fft/cpu.py)。
+
+| 项 | 结果 |
+|---|---|
+| 算法 | 迭代 radix-2 DIT + 显式 bit-reversal，交错复数布局，n 必须为 2 的幂 |
+| 向量化 | AVX2：一次 4 个复数，`moveldup/movehdup + fmaddsub` 做复数乘；`step < 4` 的早期阶段走标量 |
+| FP16 | F16C `_mm256_cvtph_ps` / `_mm256_cvtps_ph` 展开/压缩，FFT 全程 float32 |
+| 旋转因子 | 按 n 缓存的共享表（互斥锁保护），跨调用复用 |
+| 正确性 | float32 相对误差 ≤ 1.7e-7（N=2…4096） |
+| 精度 | FP16 存储路径 **SQNR 70.6 dB**（N=1024，FP64 参考）——高于 GPU cuFFT FP16 的 56–61 dB，因为累加在 FP32 |
+| 性能 | 单线程 vs MKL `torch.fft`：N=1024 1.9×，N=4096 3.6×，batch=8 时 4.4–6.2×（MKL 用满 24 线程） |
+| 接入 | `lowp_fft.fft(x.cpu(), precision="fp16")` 自动走该内核；非 2 的幂/无扩展时降级并 warning |
+
+实现过程中踩到的两个坑（已写进代码注释）：
+
+1. **MSVC 必须加 `/utf-8`**：源码含中文注释，按 GBK(936) 代码页解读时不仅报 C4819，还会触发诡异的语法错误（`pybind11_exec__cpu_fft` 未声明之类）。`/wd4819` 只是静音，不能替代 `/utf-8`。
+2. **CPU 上 `complex32` 不支持除法**（`div_cpu` not implemented），归一化必须在 complex64 里做，再量化回 complex32。
+
+与设计的偏差：D4 的"同一二进制覆盖多档硬件"目前是**构建期探测**（构建机有 AVX2 才编向量路径）+ **运行期 gate**（运行时无 AVX2 则不调用），而不是 muFFT 那种运行期多版本分派。多版本分派留待后续（见 `ISSUES.md` N7）。
+
+---
+
+## 9. 参考链接汇总
 
 - FFTW：<https://www.fftw.org/> ・论文 <https://www.fftw.org/fftw-paper-ieee.pdf>
 - PFFFT：<https://github.com/marton78/pffft> ・<https://raw.githubusercontent.com/marton78/pffft/master/include/pffft/pffft.h>

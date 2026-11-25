@@ -64,7 +64,7 @@ else:
     )
 
 from setuptools import setup, find_packages
-from torch.utils.cpp_extension import BuildExtension, CUDAExtension
+from torch.utils.cpp_extension import BuildExtension, CUDAExtension, CppExtension
 import torch
 
 
@@ -83,15 +83,54 @@ def _detect_gpu_arch():
 
 _GPU_ARCH = _detect_gpu_arch()
 
-ext_modules = []
-cmdclass = {}
+
+def _cpu_flags():
+    """编译选项 + AVX2 是否启用（Phase 5）。
+
+    只有构建机本身支持 AVX2 才把向量路径编进去；运行期还有一道 gate
+    （见 lowp_fft/cpu.py），老 CPU 上不会执行 AVX2 指令。
+    可用环境变量 LOWP_FFT_AVX2=0/1 强制关闭或开启。
+    """
+    force = os.environ.get("LOWP_FFT_AVX2")
+    if force == "0":
+        avx2 = False
+    elif force == "1":
+        avx2 = True
+    else:
+        try:
+            import torch as _torch
+            avx2 = "AVX2" in _torch.backends.cpu.get_cpu_capability()
+        except Exception:
+            avx2 = False
+
+    if sys.platform == "win32":
+        # /utf-8: 源码是 UTF-8（含中文注释），否则 MSVC 按 GBK 解读会 C4819 甚至误解析
+        flags = ["/O2", "/std:c++17", "/EHsc", "/utf-8"]
+        if avx2:
+            flags.append("/arch:AVX2")
+    else:
+        flags = ["-O3", "-std=c++17"]
+        if avx2:
+            flags += ["-mavx2", "-mf16c", "-mfma"]
+    logging.info("CPU FFT extension: avx2=%s flags=%s", avx2, flags)
+    return flags
+
+
+ext_modules = [
+    # Phase 5：CPU 端 FFT（不依赖 CUDA，任何机器都能编）
+    CppExtension(
+        name="lowp_fft._cpu_fft",
+        sources=["src/cpu/cpu_fft.cpp"],
+        extra_compile_args={"cxx": _cpu_flags()},
+    ),
+]
+cmdclass = {"build_ext": BuildExtension}
 
 if _CUDA_HOME and _GPU_ARCH:
     # CUDA minor version mismatch is common (e.g. CUDA 13.3 vs torch's 12.8).
     # The extension works fine — skip the overly strict version check.
     import torch.utils.cpp_extension as _cpp_ext
     _cpp_ext._check_cuda_version = lambda *a, **kw: None
-    import sys
     sys.stderr.write(f"### PATCHED _check_cuda_version = {_cpp_ext._check_cuda_version}\n")
 
     _nvcc_args = [
@@ -103,7 +142,7 @@ if _CUDA_HOME and _GPU_ARCH:
     if sys.platform == "win32":
         _nvcc_args.extend(["-Xcompiler", "/Zc:preprocessor"])
 
-    ext_modules = [
+    ext_modules.append(
         CUDAExtension(
             name="lowp_fft._cufft_ext",
             sources=["lowp_fft/csrc/cufft_fp16.cu"],
@@ -112,9 +151,8 @@ if _CUDA_HOME and _GPU_ARCH:
                 "cxx": ["-O3", "-std=c++17"],
                 "nvcc": _nvcc_args,
             },
-        ),
-    ]
-    cmdclass = {"build_ext": BuildExtension}
+        )
+    )
 
 setup(
     name="lowp_fft",

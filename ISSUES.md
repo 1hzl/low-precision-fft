@@ -1,4 +1,4 @@
-低精度FFT实现项目-问题汇总文档
+﻿低精度FFT实现项目-问题汇总文档
 
 项目基础信息
 
@@ -29,7 +29,7 @@
 | 序号 | 分类 | 问题描述 | 状态 | 解决思路 |
 |------|------|----------|------|----------|
 | M1 | 文档类 | README 精度表 SQNR 值虚高 2-5 倍（FP16标~100dB实际~60dB, BFP标~40dB实际~22dB） | ✅ 已解决 | 用 sprint-3.4-final-report.md 实测数据替换，加数据来源标注 (commit a8154cd) |
-| M2 | 技术概念类 | CPU SIMD 多架构适配未启动（`src/cpu/` 空目录）— 任务书核心要求 | 🟡 进行中 | 2026-11-25：完成资料调研 `docs/cpu-simd-fft-survey.md` + 工具链探针 `src/cpu/avx2_probe.cpp`（AVX2/F16C/FMA 已验证可用）；kernel 待写 |
+| M2 | 技术概念类 | CPU SIMD 多架构适配未启动（`src/cpu/` 空目录）— 任务书核心要求 | 🟢 v1 完成 | 2026-11-25：AVX2 kernel 已实现并接入 API（`src/cpu/cpu_fft.cpp` + `lowp_fft/cpu.py`），SQNR 70.6 dB；ARM NEON / RVV 待做 |
 | M3 | 社区规范类 | PyTorch 社区贡献（Initial PR + Discuss 讨论）未启动 | 🟡 调研完成 | 已摸清上游现状与贡献路径（`docs/pytorch-community-notes.md`）：CPU 侧 half FFT 是真空；建议 Phase 5 出数据后先开 issue/Discuss，再决定 PR 形态 |
 | M4 | 项目推进类 | LLM 微调场景应用验证未开展（任务书三-1 要求） | 未解决 | 需选型 LLM 微调中 FFT 使用路径，构建测试集 |
 | M5 | 社区规范类 | PyTorch 社区规范研究未开展（Contribution Guide / CI/CD / PR 流程） | 未解决 | PR 提交前需完成 |
@@ -88,7 +88,7 @@
 | A7 | M7–M12 台账未更新 | 见 §二 状态列，6 项中有 5 项代码里早已修复 |
 | A8 | **CPU 上 `precision="fp16"` 直接崩溃**：回退路径把 `complex32` 喂给 `torch.fft`，报 `MKL FFT doesn't support tensors of type: Half` | 回退改为"complex64 计算 → 结果量化回 complex32"，并补 5 个 CPU fp16 用例（2026-11-25 社区调研时发现） |
 
-新增 `tests/test_api_contract.py`（36 个用例）覆盖上述契约，测试总数 114 → 150。
+新增 `tests/test_api_contract.py`（36 个用例）与 `tests/test_cpu_fft.py`（24 个用例）覆盖上述契约，测试总数 114 → 175。
 
 ### 新发现（未解决）
 
@@ -98,6 +98,7 @@
 | M16 | 技术概念类 | `precision="fp8"` 的 CUDA kernel 仍未接入 API，API 侧走 NumPy 原型（~0.1 s/1024 点） | 融合 dequant→butterfly→requant 单 kernel + batch 化，再接进 `_fp8_fft_impl` |
 | N5 | 文档类 | 缺少 `rfft` / `irfft`（DESIGN 曾列出） | 低精度 rfft 需 cuFFT R2C 计划，工作量独立，暂不列入短期 |
 | N6 | 工具使用类 | `data/sqn-fp16-stats.md`、`data/sqn-bf16-stats.md` 为 GBK 编码，`verification-logs/README.md` 二次编码乱码 | 统一转 UTF-8 |
+| N7 | 工具使用类 | CPU 扩展的 AVX2 是**构建期**决定（构建机有才编），不是运行期多版本分派；在无 AVX2 机器上构建的包永远只有标量路径 | 后续用 GCC `target` 属性 / MSVC 双 TU 做运行期分派（P3） |
 
 ---
 

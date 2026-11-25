@@ -1,4 +1,4 @@
-# Low Precision FFT for PyTorch · 低精度 FFT
+﻿# Low Precision FFT for PyTorch · 低精度 FFT
 
 > 低精度 FFT 研究项目：面向 LLM 微调的 FP16 / BF16 / FP8 块浮点 FFT 实现  
 > Low-precision FFT for LLM fine-tuning with circulant adapters
@@ -16,11 +16,12 @@
 | 精度 Precision | 后端 Backend | 存储/元素 | 输出 dtype | FFT / IFFT | 典型 SQNR (N=1024) |
 |---------------|--------------|-----------|-----------|------------|--------------------|
 | FP32 | torch.fft (cuFFT) | 8 B | complex64 | ✅ / ✅ | 参考基准 |
-| FP16 | cuFFT Xt | 4 B | complex32 | ✅ / ✅ | 56–61 dB |
+| FP16 | cuFFT Xt（GPU）/ AVX2 kernel（CPU） | 4 B | complex32 | ✅ / ✅ | 56–61 dB（CPU ~70 dB） |
 | BF16 | cuFFT Xt | 4 B | complex64 | ✅ / ✅ | 53.1 dB |
 | BFP FP8 | NumPy 块浮点原型 | 2 B | complex64 | ✅ / ✅ | 20–22 dB |
 
 - **FP16 / BF16**：通过 PyTorch C++ 扩展调用 cuFFT Xt 原生半精度接口，支持自动微分
+- **CPU 路径（Phase 5）**：`lowp_fft.fft(x.cpu(), precision="fp16")` 走自研 AVX2 kernel（FP16 存储 + FP32 计算，`src/cpu/cpu_fft.cpp`）；无 AVX2 或未编译扩展时自动退回 `torch.fft` + 量化，标量实现始终可用
 - **BFP FP8**：自研块浮点 Radix-2 DIT FFT，每级蝶形共享指数，蝶形运算在 float32/float64 精度完成，输出量化回 FP8 尾数；走纯 NumPy 原型，**无需 GPU** 即可运行（GPU 端 `src/cuda/bfp_fft.cu` 目前是独立基准程序，尚未接入 Python API）
 - **输出 dtype**：PyTorch 没有 complex-FP8 类型，因此 FP8/BF16 结果以 `complex64` 承载，**数值精度**才是 FP8/BF16；FP16 保留 `complex32`
 - **输入**：支持复数张量、`[..., 2]` 实虚交错张量，以及普通实数张量（自动补零虚部，与 `torch.fft` 一致）
@@ -87,7 +88,7 @@ y = lowp_fft.fft(x, n=512, dim=-1, norm="ortho", precision="fp8")
 想验证本项目的结果？→ 打开 [`docs/VERIFY.md`](docs/VERIFY.md)，按步骤跑。
 
 - CPU 路径（1 分钟，无 GPU）：BFP 算法 + API 契约测试
-- GPU 路径（2 分钟，需 CUDA）：全量 150 个测试（144 passed + 4 skipped + 2 xfailed，见 `verification-logs/`）
+- GPU 路径（2 分钟，需 CUDA）：全量 175 个测试（169 passed + 4 skipped + 2 xfailed，见 `verification-logs/`）
 
 ---
 
