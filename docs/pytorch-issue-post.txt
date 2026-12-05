@@ -1,0 +1,94 @@
+torch.fft on CPU rejects float16/bfloat16 — is a CPU half-precision FFT in scope?
+
+## What happens today
+
+`torch.fft.*` accepts `float16` on CUDA (native cuFFT `CUDA_C_16F`, returns
+`complex32`), and recent PRs extend half support to other backends: XPU
+(#180766), MPS (#196375), MTIA (#201221). On CPU it still fails for every half
+dtype:
+
+```python
+import torch
+for dt in (torch.float16, torch.bfloat16, torch.complex32):
+    try:
+        torch.fft.fft(torch.randn(8, dtype=dt))
+    except Exception as e:
+        print(dt, "->", type(e).__name__, e)
+```
+
+```
+torch.float16   -> RuntimeError: Unsupported dtype Half
+torch.bfloat16  -> RuntimeError: Unsupported dtype BFloat16
+torch.complex32 -> RuntimeError: MKL FFT doesn't support tensors of type: Half
+```
+
+(torch 2.11.0+cu128, Windows 11, Python 3.14, CPU FFT via MKL/pocketfft)
+
+Reading `promote_type_fft()`, half is currently allowed on CUDA, XPU, meta and —
+since #201221 — MTIA. CPU is the remaining gap. #192349 also moved unsupported
+FFT dtypes to `NotImplementedError`, so this is arguably a "not implemented on
+this backend" question rather than a bug.
+
+This matters for mixed-precision pipelines that have to `.float()` before the
+transform and cast back: the copy and the extra memory traffic often dominate
+the FFT itself for small/medium sizes.
+
+## Question
+
+Two shapes are possible; which one would maintainers consider?
+
+1. **Dtype gate only** — add CPU to `maybe_support_half` and promote to
+   `complex64`/`float32` internally, following the XPU/MTIA pattern
+   (#201221 is exactly this, one line in `SpectralOps.cpp` plus the same in
+   `torch/_refs/fft.py`). Small change, no new kernels, but the result is
+   full-precision compute with a half *input*, so output memory traffic is
+   unchanged.
+
+2. **Half-precision storage path** — keep FP16 as the storage format (halved
+   in/out memory traffic, `complex32` in and out) while accumulating in FP32.
+
+## Prototype data for option 2
+
+I maintain a small research package (https://github.com/1hzl/low-precision-fft)
+that adds low-precision FFT to PyTorch. Its CPU backend is a from-scratch AVX2
+radix-2 DIT kernel: FP16 storage + FP32 accumulate, F16C for load/store,
+per-stage twiddle tables, scalar fallback.
+
+* Accuracy (N=1024, complex normal input, FP64 reference): **70.6 dB SQNR**.
+  Higher than cuFFT FP16 (56-61 dB measured on the same signal), because the
+  accumulation stays in FP32 instead of half.
+* Speed (single thread, vs `torch.fft` on MKL using 24 threads, Windows 11 /
+  Raptor Lake):
+
+  | N | batch | torch.fft (us) | prototype (us) | ratio |
+  |---|---|---|---|---|
+  | 256 | 1 | 5.5 | 8.4 | 1.50x |
+  | 1024 | 1 | 11.2 | 11.8 | 1.05x |
+  | 4096 | 1 | 17.4 | 28.0 | 1.60x |
+  | 4096 | 8 | 120 | 250 | 2.10x |
+
+  Same ballpark as MKL for a single transform, while moving half the data.
+* Correctness: max relative error 1.7e-7 vs `torch.fft` in float32 (N=2..4096).
+
+## Test/API implications (if option 2 is acceptable)
+
+* `aten/src/ATen/native/SpectralOps/SpectralOps.cpp`: extend
+  `promote_type_fft()` / `maybe_support_half` to CPU and wire a CPU kernel
+  behind it.
+* `torch/_refs/fft.py`: mirror `_promote_type_fft` (cf. #180766, #201221).
+* `test/test_spectral_ops.py`: `test_fft_half_and_bfloat16_errors` would need
+  CPU removed from the "expected to fail" list.
+* OpInfo: `dtypesIfCPU` for the FFT ops (cf. #196375, where dtypes had to be
+  declared or `test_dtypes` fails).
+* `test_python_ref` tolerances: as noted in #196375, the ref decomposition
+  rounds once more than a fused kernel; for half this needs either a tolerance
+  or a skip. The same would apply to CPU.
+
+## Offering
+
+Happy to prepare a PR — starting with the dtype gate (option 1), then the
+kernel (option 2) if that is in scope — or to keep it in my package if
+maintainers prefer `torch.fft` on CPU to stay float32/complex64-only. I can
+share the kernel, the benchmark script and the SQNR harness.
+
+Thanks!

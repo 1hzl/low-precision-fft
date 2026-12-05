@@ -1,9 +1,22 @@
-# PyTorch issue 草稿（英文，可直接贴到 GitHub / Discuss）
+﻿# PyTorch issue 草稿（英文，可直接贴到 GitHub / Discuss）
 
 > 用途：Phase 5 数据齐了之后的社区入口。**先 issue，不要直接 PR**——见 `docs/pytorch-community-notes.md` 的路线 C→B。
-> 贴之前把 `<repo>` 换成自己的仓库地址，并按需删掉"Prototype"一节的细节。
+> ✅ **可直接粘贴的纯文本**：[`docs/pytorch-issue-post.txt`](pytorch-issue-post.txt)（标题 + 正文，已填好仓库地址）
+
+## 0. 重复检查（2026-12-05，GitHub Search API）
+
+| 结果 | 说明 |
+|---|---|
+| [#201221](https://github.com/pytorch/pytorch/pull/201221) | **MTIA**：`promote_type_fft` 原本只允许 CUDA/XPU/meta 上有 half，该 PR 把 MTIA 加进 `maybe_support_half`（一行）+ `_refs/fft.py` 同步。**这正是"方案 1"的现成模板**，也是本项目 issue 最好的参照 |
+| [#192349](https://github.com/pytorch/pytorch/pull/192349) | malfet 合并："unsupported FFT dtypes 改为 `NotImplementedError`"。CPU 上 half 的报错语义已从 RuntimeError 变成 NotImplementedError（本机 2.11 仍显示 RuntimeError，说明该改动晚于本机版本） |
+| [#180766](https://github.com/pytorch/pytorch/pull/180766) / [#196375](https://github.com/pytorch/pytorch/pull/196375) | XPU / MPS 的 half 支持，均已在草稿中引用 |
+| 标题含 `fft half cpu` 的 issue | **0 条**——没有重复，可以开新 issue |
+
+结论：issue 里应当明确写"`promote_type_fft` 现在允许 CUDA/XPU/meta/MTIA，唯独 CPU 没有"，并把 #201221 作为最小改动的先例。
 
 ---
+
+> 贴之前：确认仓库地址、搜一遍是否已有同名 issue、按需删掉 "Prototype data" 里的细节。
 
 ## Issue
 
@@ -52,7 +65,7 @@ Two shapes are possible, and I'd like to know which one maintainers would consid
 
 ## Prototype data for option 2
 
-I maintain a small research package (`<repo>`) that adds low-precision FFT to PyTorch.
+I maintain a small research package (`https://github.com/1hzl/low-precision-fft`) that adds low-precision FFT to PyTorch.
 Its CPU backend is a from-scratch AVX2 radix-2 DIT kernel: FP16 storage + F32 accumulate,
 F16C for load/store, per-stage twiddle tables.
 
@@ -112,7 +125,7 @@ Thanks!
 
 ## 发出前的检查清单
 
-- [ ] 把 `<repo>` 换成真实地址（`https://github.com/1hzl/low-precision-fft`）
+- [ ] 把 `https://github.com/1hzl/low-precision-fft` 换成真实地址（`https://github.com/1hzl/low-precision-fft`）
 - [ ] 确认 issue 标题不与已有 issue 重复（搜 `fft half cpu`、`Unsupported dtype Half`）
 - [ ] 数据可复现：附 `scripts/bench_cpu_fft.py` 的说明或 gist
 - [ ] 不承诺时间表（学生项目，避免 maintainer 依赖）
