@@ -1,0 +1,4 @@
+N,naive_fp8_with_twiddle_quant_db,naive_fp8_twiddle_fp32_db,bfp_db,note
+64,17.08,18.28,22.03,random normal complex input
+256,0.45,15.47,20.64,random normal complex input
+1024,-3.64,14.14,20.05,random normal complex input

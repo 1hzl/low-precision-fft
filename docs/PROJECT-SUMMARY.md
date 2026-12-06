@@ -1,4 +1,4 @@
-﻿# 低精度 FFT 项目总结
+# 低精度 FFT 项目总结
 
 > 整理日期：2026-11-25 · 依据：仓库代码（311 个提交，含迁移提交）、《中期检查报告》、《任务书》20261124、`data/` 实验数据，以及迁移到本目录后的实测复现
 >
@@ -90,7 +90,8 @@ lowp_fft.fft(x, precision=...)
 | **BFP FP8 E4M3** | **20.4 – 23.4** | ~3 bit | 每倍 N 约 0.5 dB |
 | naive FP8（逐算子量化） | ~0 | <1 bit | N≥256 直接崩溃 |
 
-> 数据源：`data/sqn-all-summary.md`、`docs/sprint-3.4-final-report.md`。BFP 相对 naive FP8 的 **+20 dB** 是本项目最核心的实验结论。
+> 数据源：`data/sqn-all-summary.md`、`docs/sprint-3.4-final-report.md`、`data/naive-vs-bfp.csv`。
+> ⚠️ 2026-12-06 复测修正：BFP 相对 naive FP8 的增益**约 6 dB**（N=1024：14.1 → 20.1 dB），不是早期报告的 20 dB——后者把旋转因子的递推也逐次量化了，属于极端基线。BFP 自身的 20–22 dB 不变。详见 `ISSUES.md` M18。
 
 ### 4.2 迁移后实测复现（2026-11-25，N=1024，batch=8，FP64 参考）
 

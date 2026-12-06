@@ -1,4 +1,4 @@
-﻿低精度FFT实现项目-问题汇总文档
+低精度FFT实现项目-问题汇总文档
 
 项目基础信息
 
@@ -97,6 +97,7 @@
 | M15 | 技术概念类 | BFP 原型在宽带随机信号上输出能量比理想 FFT 高约 6–7%（纯音/脉冲信号幅度精确，ratio = 1.0000），来源未定位 | 逐 stage 对比量化前后能量，确认是否为共享指数取整偏差；对幅度敏感的下游用法需先验证 |
 | M16 | 技术概念类 | `precision="fp8"` 的 CUDA kernel 仍未接入 API，API 侧走 NumPy 原型（~0.1 s/1024 点） | 融合 dequant→butterfly→requant 单 kernel + batch 化，再接进 `_fp8_fft_impl` |
 | M17 | 技术概念类 | `precision="fp8"` 走 NumPy 往返，计算图断开 → 无梯度，只能推理 | 把 BFP 移到 torch 张量上，或给 CUDA kernel 写 autograd |
+| M18 | 文档类 | "naive FP8 ≈ 0 dB、BFP 提升 20 dB"的口径过强 | 复测（2026-12-06）：仓库 `tests/sim_fp8_fft_error.py` 的 naive 基线把**旋转因子的递推也逐次量化**，这在合理实现里不会发生。旋转因子保持 FP32 时，naive 在 N=1024 为 14.1 dB，BFP 20.1 dB → **真实增益约 6 dB**，不是 20 dB。BFP 的绝对精度（20–22 dB）不变。已改 `BEGINNER-GUIDE` §3 与 `PROJECT-SUMMARY` §4.1，数据见 `data/naive-vs-bfp.csv` |
 | N5 | 文档类 | 缺少 `rfft` / `irfft`（DESIGN 曾列出） | 低精度 rfft 需 cuFFT R2C 计划，工作量独立，暂不列入短期 |
 | N6 | 工具使用类 | `data/sqn-fp16-stats.md`、`data/sqn-bf16-stats.md` 为 GBK 编码，`verification-logs/README.md` 二次编码乱码 | 统一转 UTF-8 |
 | N7 | 工具使用类 | CPU 扩展的 AVX2 是**构建期**决定（构建机有才编），不是运行期多版本分派；在无 AVX2 机器上构建的包永远只有标量路径 | 后续用 GCC `target` 属性 / MSVC 双 TU 做运行期分派（P3） |
