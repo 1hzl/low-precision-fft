@@ -1,4 +1,4 @@
-﻿# Low Precision FFT for PyTorch · 低精度 FFT
+# Low Precision FFT for PyTorch · 低精度 FFT
 
 > 低精度 FFT 研究项目：面向 LLM 微调的 FP16 / BF16 / FP8 块浮点 FFT 实现  
 > Low-precision FFT for LLM fine-tuning with circulant adapters
@@ -6,19 +6,19 @@
 **GPU**: NVIDIA RTX 5070 Ti (SM_120, 12 GB VRAM, CUDA 13.3)  
 **论文参考**: [arXiv 2505.00582](https://arxiv.org/abs/2505.00582) — Block Circulant Adapter for LLMs
 
-> 📖 **先读这两份**：项目整体总结（背景/路线/数据/完成度/问题）→ [`docs/PROJECT-SUMMARY.md`](docs/PROJECT-SUMMARY.md)；
+> 📖 **先读这两份**：项目整体总结（背景/路线/数据/完成度/问题）→ [`docs/PROJECT-SUMMARY.md`](docs/PROJECT-SUMMARY.md)；  
 > 工作区迁移与重建记录 → [`MIGRATION.md`](MIGRATION.md)。
 
 ---
 
 ## 支持精度 · Supported Precisions
 
-| 精度 Precision | 后端 Backend | 存储/元素 | 输出 dtype | FFT / IFFT | 典型 SQNR (N=1024) |
-|---------------|--------------|-----------|-----------|------------|--------------------|
-| FP32 | torch.fft (cuFFT) | 8 B | complex64 | ✅ / ✅ | 参考基准 |
-| FP16 | cuFFT Xt（GPU）/ AVX2 kernel（CPU） | 4 B | complex32 | ✅ / ✅ | 56–61 dB（CPU ~70 dB） |
-| BF16 | cuFFT Xt | 4 B | complex64 | ✅ / ✅ | 53.1 dB |
-| BFP FP8 | NumPy 块浮点原型 | 2 B | complex64 | ✅ / ✅ | 20–22 dB |
+| 精度 Precision | 后端 Backend                      | 存储/元素 | 输出 dtype  | FFT / IFFT | 典型 SQNR (N=1024)     |
+| ------------ | ------------------------------- | ----- | --------- | ---------- | -------------------- |
+| FP32         | torch.fft (cuFFT)               | 8 B   | complex64 | ✅ / ✅      | 参考基准                 |
+| FP16         | cuFFT Xt（GPU）/ AVX2 kernel（CPU） | 4 B   | complex32 | ✅ / ✅      | 56–61 dB（CPU ~70 dB） |
+| BF16         | cuFFT Xt                        | 4 B   | complex64 | ✅ / ✅      | 53.1 dB              |
+| BFP FP8      | NumPy 块浮点原型                     | 2 B   | complex64 | ✅ / ✅      | 20–22 dB             |
 
 - **FP16 / BF16**：通过 PyTorch C++ 扩展调用 cuFFT Xt 原生半精度接口，支持自动微分
 - **CPU 路径（Phase 5）**：`lowp_fft.fft(x.cpu(), precision="fp16")` 走自研 AVX2 kernel（FP16 存储 + FP32 计算，`src/cpu/cpu_fft.cpp`）；无 AVX2 或未编译扩展时自动退回 `torch.fft` + 量化，标量实现始终可用
@@ -26,7 +26,7 @@
 - **输出 dtype**：PyTorch 没有 complex-FP8 类型，因此 FP8/BF16 结果以 `complex64` 承载，**数值精度**才是 FP8/BF16；FP16 保留 `complex32`
 - **输入**：支持复数张量、`[..., 2]` 实虚交错张量，以及普通实数张量（自动补零虚部，与 `torch.fft` 一致）
 
-*SQNR 以 FP64 参考 FFT 为基准，在 RTX 5070 Ti 上测得*  
+*SQNR 以 FP64 参考 FFT 为基准，在 RTX 5070 Ti 上测得*
 
 ---
 
@@ -38,13 +38,13 @@ pip install -e .
 
 **环境要求**：
 
-| 组件 | 版本 / 说明 |
-|------|------------|
-| Python | ≥ 3.10 |
-| PyTorch | ≥ 2.0（CUDA 版本） |
-| CUDA Toolkit | 13.3 |
-| C++ 编译器 | Windows: Visual Studio Build Tools（勾选「C++ 桌面开发」） |
-| GPU | SM_80+（FP16/BF16 cuFFT Xt 需要。无 GPU 可跑 BFP CPU 原型） |
+| 组件           | 版本 / 说明                                           |
+| ------------ | ------------------------------------------------- |
+| Python       | ≥ 3.10                                            |
+| PyTorch      | ≥ 2.0（CUDA 版本）                                    |
+| CUDA Toolkit | 13.3                                              |
+| C++ 编译器      | Windows: Visual Studio Build Tools（勾选「C++ 桌面开发」）  |
+| GPU          | SM_80+（FP16/BF16 cuFFT Xt 需要。无 GPU 可跑 BFP CPU 原型） |
 
 **编译 BFP CUDA kernel（可选，仅供性能基准测试）**：
 
@@ -121,9 +121,9 @@ low-precision-fft/
 
 ## 消融实验关键发现 · Ablation Findings
 
-| 实验 | 变量 | 结论 |
-|------|------|------|
-| 尾数位宽 | E4M2 / E4M3 / E4M4 / E5M3 | 每 bit ~6 dB，**E4M3 为甜点** |
+| 实验     | 变量                            | 结论                        |
+| ------ | ----------------------------- | ------------------------- |
+| 尾数位宽   | E4M2 / E4M3 / E4M4 / E5M3     | 每 bit ~6 dB，**E4M3 为甜点**  |
 | 指数共享粒度 | per-stage / group-4 / group-8 | **per-stage 已最优**，更细粒度无收益 |
 
 详见 `data/ablation-mantissa-bits.md` 和 `data/ablation-group-size.md`
