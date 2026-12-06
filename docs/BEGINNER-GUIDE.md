@@ -75,6 +75,8 @@ SQNR = 信号功率 ÷ 噪声功率，单位 dB。**越大越准**，而且是�
 
 训练神经网络要"反向传播求梯度"。PyTorch 的 `torch.fft` 自带梯度；项目封装的新算子也必须实现 `backward`，否则没法放进训练流程。这是"能用于 LLM 微调"的前提。
 
+> 想搞懂计算图为什么会断、FFT 的导数长什么样、为什么反向要用 FP32 → [`docs/AUTOGRAD-EXPLAINED.md`](AUTOGRAD-EXPLAINED.md)
+
 ---
 
 ## 3. 项目的三条技术路线
