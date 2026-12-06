@@ -203,3 +203,33 @@ print(x.grad)                             # 有值 → autograd 打通了
 ```
 
 把 `precision="fp16"` 换成 `"fp8"`，你会看到 `RuntimeError: does not require grad`——那就是"计算图断了"的样子。
+
+---
+
+## 11. 六个可以跑的例子（建议先跑这个）
+
+```powershell
+python scripts\autograd_demo.py
+```
+
+脚本按"先给手算答案、再让 PyTorch 算"的方式走六步：
+
+| 例子 | 内容 | 结果 |
+|---|---|---|
+| 1 | `y = 2x, loss = y²`，x=3 | 梯度 24（= 2y × 2） |
+| 2 | 两个算子串联 | 链式法则就是"相乘"：12 × 2 = 24 |
+| 3 | **手算 2 点 FFT**：`y0=x0+x1, y1=x0-x1`，x=[1,3] | loss=20，梯度 [4, 12] |
+| 4 | 把输出梯度 [8, −4] 做一次 `2×ifft` | 得到 [4, 12]，**和例 3 一样** |
+| 5 | 自定义算子不写 backward | 报错：`You must implement either the backward or vjp method...` |
+| 6 | 补上 `conj(FFT(conj(g)))` | 梯度 [4, 12]，通了 |
+
+例 3 和例 4 是全文的核心：
+
+```
+FFT 前向：   x=[1,3]  ──FFT──▶  y=[4,-2]
+反向：       g=[8,-4] ──2×ifft──▶ [4,12] = x.grad
+```
+
+**也就是说：FFT 的反向 = 把"正变换"换成"逆变换"，再乘 N。** 不需要新算法。
+
+例 5 的报错就是"计算图断了"最直白的样子——项目里 fp8 路径（NumPy 往返）也是同样的下场。
