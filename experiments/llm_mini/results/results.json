@@ -1,0 +1,45 @@
+{
+  "args": {
+    "seed": 0,
+    "block": 64,
+    "batch": 16,
+    "lr": 0.003,
+    "ft_lr": 0.001,
+    "pretrain_steps": 800,
+    "finetune_steps": 300,
+    "quick": false,
+    "retrain": true
+  },
+  "results": {
+    "fp32": {
+      "precision": "fp32",
+      "final_train_loss": 1.9629782557487487,
+      "val_loss": 2.2977353036403656,
+      "loss_first": 2.0587775707244873,
+      "loss_min": 1.6145691871643066,
+      "gnorm_mean": 0.5143194634715716,
+      "any_nan": false,
+      "steps": 300
+    },
+    "fp16": {
+      "precision": "fp16",
+      "final_train_loss": 1.9642020881175994,
+      "val_loss": 2.298245370388031,
+      "loss_first": 2.058769702911377,
+      "loss_min": 1.6145074367523193,
+      "gnorm_mean": 0.5126343296964964,
+      "any_nan": false,
+      "steps": 300
+    },
+    "bf16": {
+      "precision": "bf16",
+      "final_train_loss": 1.9641341388225555,
+      "val_loss": 2.298481374979019,
+      "loss_first": 2.0587704181671143,
+      "loss_min": 1.614680528640747,
+      "gnorm_mean": 0.5126127383112907,
+      "any_nan": false,
+      "steps": 300
+    }
+  }
+}
