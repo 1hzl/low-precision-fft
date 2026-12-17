@@ -36,3 +36,39 @@ src/cuda/hello_fp16_fft.exe
 # 迷你 LLM 实验的模型权重与日志（体积大，不入库）
 experiments/llm_mini/results/*.pt
 experiments/llm_mini/results/*.log
+
+# ── 不入库：结题/评审材料与工作痕迹（含个人信息）──
+结题材料/
+资料/
+建议/
+中期检查附件.zip
+verification-logs.zip
+低精度fft.docx
+低精度FFT-问题汇总.docx
+
+# 自动化评审 / 工具痕迹
+.claude/
+.reviews/
+.token-usage.jsonl
+TOKEN-USAGE.md
+.scan-report.md
+.review-round2.md
+.last-openclaw-check
+test-results.txt
+verify-laptop.log
+
+# 结题材料生成脚本（仅本地保留）
+scripts/_patch_*.py
+scripts/_remove_pptx_appendix.py
+scripts/add_mini_llm_results.py
+scripts/add_references.py
+scripts/add_related_work.py
+scripts/audit_materials.py
+scripts/build_defense_pptx.py
+scripts/build_final_report.py
+scripts/build_perf_xlsx.py
+scripts/build_qa_handbook.py
+scripts/build_software_evidence.py
+scripts/patch_report.py
+scripts/refresh_evidence.py
+scripts/remove_mini_llm.py
